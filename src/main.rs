@@ -71,8 +71,7 @@ impl Admin for AdminService {
     async fn get_request_count(
         &self,
         _request: tonic::Request<proto::GetCountRequest>,
-    ) -> Result<tonic::Response<proto::CounterResponse>, tonic::Status> 
-    {
+    ) -> Result<tonic::Response<proto::CounterResponse>, tonic::Status> {
         let count = self.state.read().await;
         let response = proto::CounterResponse { count: *count };
 
@@ -111,6 +110,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .build_v1()?;
 
     Server::builder()
+        .accept_http1(true)
+        .layer(tower_http::cors::CorsLayer::permissive())
+        .layer(tonic_web::GrpcWebLayer::new())
         .add_service(service)
         .add_service(CalculatorServer::new(calc))
         .add_service(AdminServer::with_interceptor(admin, check_auth))
