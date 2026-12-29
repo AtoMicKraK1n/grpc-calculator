@@ -9,7 +9,10 @@ mod proto {
         tonic::include_file_descriptor_set!("calculator_descriptor");
 }
 
-type State = std::sync::Arc<tokio::sync::RwLock<u64>>;
+use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
+
+type State = Arc<AtomicU64>;
 
 #[derive(Debug, Default)]
 struct CalculatorService {
@@ -17,10 +20,10 @@ struct CalculatorService {
 }
 
 impl CalculatorService {
-    async fn increment_counter(&self) {
-        let mut count = self.state.write().await;
-        *count += 1;
-        println!("Request count: {}", *count);
+    fn increment_counter(&self) -> u64 {
+        self.state
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            + 1
     }
 }
 
@@ -30,12 +33,15 @@ impl Calculator for CalculatorService {
         &self,
         request: tonic::Request<proto::CalculationRequest>,
     ) -> Result<tonic::Response<proto::CalculationResponse>, tonic::Status> {
-        self.increment_counter().await;
+        self.increment_counter();
 
         let input = request.get_ref();
 
         let response = proto::CalculationResponse {
-            result: input.a + input.b,
+            result: input
+                .a
+                .checked_add(input.b)
+                .ok_or_else(|| tonic::Status::invalid_argument("Addition overflow"))?,
         };
 
         Ok(tonic::Response::new(response))
@@ -45,7 +51,7 @@ impl Calculator for CalculatorService {
         &self,
         request: tonic::Request<proto::CalculationRequest>,
     ) -> Result<tonic::Response<proto::CalculationResponse>, tonic::Status> {
-        self.increment_counter().await;
+        self.increment_counter();
 
         let input = request.get_ref();
 
@@ -54,7 +60,10 @@ impl Calculator for CalculatorService {
         }
 
         let response = proto::CalculationResponse {
-            result: input.a / input.b,
+            result: input
+                .a
+                .checked_div(input.b)
+                .ok_or_else(|| tonic::Status::invalid_argument("Division overflow"))?,
         };
 
         Ok(tonic::Response::new(response))
@@ -72,10 +81,8 @@ impl Admin for AdminService {
         &self,
         _request: tonic::Request<proto::GetCountRequest>,
     ) -> Result<tonic::Response<proto::CounterResponse>, tonic::Status> {
-        let count = self.state.read().await;
-        let response = proto::CounterResponse { count: *count };
-
-        Ok(tonic::Response::new(response))
+        let count = self.state.load(std::sync::atomic::Ordering::Relaxed);
+        Ok(tonic::Response::new(proto::CounterResponse { count }))
     }
 }
 
